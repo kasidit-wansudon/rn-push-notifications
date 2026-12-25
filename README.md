@@ -139,7 +139,8 @@ report the same one, it counts once. Only paths like `/orders/42` are opened, ne
 **Sending follows [Google's advice](https://firebase.google.com/docs/cloud-messaging/scale-fcm).** Everything
 goes through a queue in the database. Errors are repeated after 10, 20, 40 seconds and so on, a 429 stops the
 whole queue for as long as it says, and after an hour it gives up. A dead token is deleted, unless the phone
-has registered again in the meantime. After a crash an unfinished push is sent again; it has the same id, so
+has registered again in the meantime. The key of a wrong Firebase project only makes the sending fail, it does
+not delete anybody's phone. After a crash an unfinished push is sent again; it has the same id, so
 it replaces the first one on the screen.
 
 **Reminders follow the clock on the wall**, over summer time and flights. iOS keeps at most 64 of them, so
@@ -165,7 +166,9 @@ for the two native libraries, [`src/native.ts`](src/native.ts), is tested agains
   user, until it is opened with a connection.
 - The number on the app icon is an iOS thing. Android shows a dot or a number as the launcher likes.
 - A broadcast is written in one transaction for all users. Fine for thousands; for millions use FCM topics.
-- SQLite, so one machine. Several processes on it can share the queue.
+- SQLite, so one machine. Several processes on it can share the queue. Nothing is ever deleted from the inbox
+  or the list of deliveries; clean up yourself when it grows.
+- The handler limits neither the size of a request nor how many come. Your server or proxy has to.
 - Text only: no pictures, buttons or silent pushes.
 
 ## License
