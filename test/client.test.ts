@@ -89,6 +89,25 @@ describe('registration', () => {
     }
   });
 
+  test('a server that takes the request and never answers does not block the line', async () => {
+    jest.useFakeTimers();
+    try {
+      const app = start();
+      const answering = global.fetch;
+      global.fetch = ((_url: string, { signal }: RequestInit) =>
+        new Promise((_, reject) => signal!.addEventListener('abort', () => reject(new Error('aborted'))))) as typeof fetch;
+      app.session.user = 'ada';
+      const coming = app.push.signIn('ada');
+      await jest.advanceTimersByTimeAsync(14_000);
+      global.fetch = answering;
+      await jest.advanceTimersByTimeAsync(6_000); // given up after 15 seconds, asked again 5 later
+      await coming;
+      expect(world.phonesOf('ada')).toBe(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   test('a server that is busy is asked again, one that says no is not', async () => {
     jest.useFakeTimers();
     try {
@@ -228,6 +247,58 @@ describe('sign-out', () => {
     expect([app.device.screen.size, app.push.getState().unread]).toEqual([0, 0]);
   });
 
+  test('a change of user without a sign-out takes the notifications, reminders and badge of the one before along', async () => {
+    const app = start();
+    await app.signIn('ada');
+    await app.push.setReminders([{ id: 'tea', category: 'offers', title: 'for ada', body: '', when: { daily: '16:00' } }]);
+    await world.send('ada');
+    world.wire.online = false; // so that no answer for bob corrects the numbers
+    const coming = app.signIn('bob');
+    await app.push.setReminders([{ id: 'new', category: 'offers', title: 'for bob', body: '', when: { daily: '16:00' } }]);
+    await coming;
+    expect([app.push.getState().unread, app.device.badge, app.device.screen.size]).toEqual([0, 0, 0]);
+    expect([...app.device.alarms.keys()]).toEqual(['reminder:new']);
+  });
+
+  test('a start is no change of user: reminders and notifications stay', async () => {
+    let app = start();
+    await app.signIn('ada');
+    await app.push.setReminders([{ id: 'tea', category: 'offers', title: 'Tea', body: '', when: { daily: '16:00' } }]);
+    app.device.inFront = false;
+    await world.send('ada');
+    app = app.restart();
+    cleanUp.push(app.stop);
+    await app.signIn('ada');
+    expect([app.device.alarms.size, app.device.screen.size, app.device.badge]).toEqual([1, 1, 1]);
+  });
+
+  test('a registration whose answer got lost is undone as well', async () => {
+    const app = start();
+    world.wire.hold = async (request) => {
+      if (request === 'POST register') throw new TypeError('Network request failed');
+    };
+    await app.signIn('ada');
+    expect(world.phonesOf('ada')).toBe(1); // the server knows the phone, the app does not know that
+    await app.signOut();
+    expect(world.phonesOf('ada')).toBe(0);
+  });
+
+  test('a new user who cannot be registered does not make the app forget that the old one has left', async () => {
+    let app = start();
+    await app.signIn('ada');
+    world.wire.online = app.device.online = false;
+    await app.signOut();
+    await app.signIn('bob');
+    app = app.restart();
+    cleanUp.push(app.stop);
+    world.wire.online = app.device.online = true;
+    app.device.comeToFront(); // nobody is signed in yet
+    await settle();
+    app.device.inFront = false;
+    await world.send('ada');
+    expect(app.device.screen.size).toBe(0);
+  });
+
   test('the same user can come back while the old token is still waiting to be destroyed', async () => {
     const app = start();
     await app.signIn('ada');
@@ -330,6 +401,17 @@ describe('taps', () => {
     cleanUp.push(app.stop);
     await app.signIn('ada');
     expect(opened(app)).toEqual(['/orders/43']);
+  });
+
+  test('a navigation that is replaced does not take the listener of the new one with it', async () => {
+    const app = start();
+    await app.signIn('ada');
+    const off = app.push.onOpen(() => {});
+    const links = opened(app);
+    off();
+    app.device.inFront = false;
+    app.device.tap(await world.send('ada', { link: '/orders/42' }));
+    expect(links).toEqual(['/orders/42']);
   });
 
   test('the notification of somebody else opens nothing', async () => {

@@ -148,6 +148,9 @@ export function createPush({ phone, api, storage, categories, shouldShow = () =>
     quietly(loadPreferences());
   }
 
+  /** Takes everything of the user who leaves off the phone. What one step cannot do must not stop the others. */
+  const tidy = () => [phone.setBadge(0), phone.clear(), reminders.set([])].map((work) => work.catch(onError));
+
   return {
     getState: () => state,
     subscribe(listener: () => void): Off {
@@ -175,22 +178,20 @@ export function createPush({ phone, api, storage, categories, shouldShow = () =>
     /** Also on every start, as soon as the app knows that somebody is signed in. */
     async signIn(user: string): Promise<void> {
       if (state.user === user) return;
+      const gone = state.user ? tidy() : []; // somebody else was signed in until now
       forgetPreferences();
-      set({ user, preferences: null });
+      set({ user, unread: 0, preferences: null });
       follow();
       refresh();
-      await registration.signIn(user);
+      await Promise.all([registration.signIn(user), ...gone]);
     },
 
     /** Call it before the app deletes its own session: the server has to know who is leaving. */
     async signOut(): Promise<void> {
       forgetPreferences();
       set({ user: null, unread: 0, preferences: null });
-      // All of it begins at once: the next user may sign in while this is still running, and what one step
-      // cannot do must not keep the others from being done.
-      const gone = registration.signOut(async () => api.headers());
-      const tidy = [phone.setBadge(0), phone.clear(), reminders.set([])].map((work) => work.catch(onError));
-      await Promise.all([gone, ...tidy]);
+      // All of it begins at once: the next user may sign in while this is still running.
+      await Promise.all([registration.signOut(async () => api.headers()), ...tidy()]);
     },
 
     /** Shows the question of the system. iOS asks only once in a lifetime, so explain first what it is for. */

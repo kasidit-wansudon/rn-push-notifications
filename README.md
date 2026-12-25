@@ -130,7 +130,7 @@ With a `key` a call can be repeated without sending twice.
 ## Rules it keeps
 
 **A phone belongs to one person.** When somebody else signs in, what is still queued for the one before is
-dropped. If the sign-out happens without a connection, the app destroys the token as soon as it can, also
+dropped, and his notifications, reminders and badge leave the phone. If the sign-out happens without a connection, the app destroys the token as soon as it can, also
 after a restart. An open app shows and opens nothing that is addressed to another user.
 
 **A tap waits** until somebody is signed in and the navigation listens. Firebase and Notify Kit sometimes both
@@ -143,7 +143,8 @@ has registered again in the meantime. The key of a wrong Firebase project only m
 not delete anybody's phone. After a crash an unfinished push is sent again; it has the same id, so
 it replaces the first one on the screen.
 
-**Reminders follow the clock on the wall**, over summer time and flights. iOS keeps at most 64 of them, so
+**Reminders follow the clock on the wall**, over summer time and, once the app has been opened there, in
+another time zone. iOS keeps at most 64 of them, so
 the nearest 60 are handed over and the rest move up when the app is opened.
 
 ## Tests

@@ -9,6 +9,7 @@ const LAST_RETRY = 10 * 60_000;
 interface Saved {
   user: string;
   token: string;
+  /** When the server confirmed it. 0: it was asked, but the answer has not come (yet). */
   at: number;
   /** The user has signed out, but the token could not be removed yet. */
   leaving?: boolean;
@@ -61,6 +62,8 @@ export function createRegistration({ phone, call, storage }: { phone: Phone; cal
     if (user !== mine) return; // signed out while the phone was thinking. The next step is already waiting
     // Google advises to report a token once a month even if it has not changed.
     if (saved && !saved.leaving && saved.user === mine && saved.token === token && Date.now() - saved.at < MONTH) return;
+    // Written first: if the answer gets lost the server may know the phone, and the sign-out has to remove it.
+    await write({ user: mine, token, at: 0, leaving: saved?.leaving });
     await call('POST', 'register', { token, platform: phone.os });
     await write({ user: mine, token, at: Date.now() });
   }
