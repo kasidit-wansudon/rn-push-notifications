@@ -46,8 +46,9 @@ export function createRegistration({ phone, call, storage }: { phone: Phone; cal
   const write = (saved: Saved | null) => (saved ? storage.setItem(KEY, JSON.stringify(saved)) : storage.removeItem(KEY));
 
   async function step(): Promise<void> {
+    const mine = user;
     const saved = await read();
-    if (user === null) {
+    if (mine === null) {
       // Without the session of the old user the server cannot be asked. Without a token it has nothing to send to.
       if (saved?.leaving) {
         await within(30_000, phone.forgetToken());
@@ -57,9 +58,9 @@ export function createRegistration({ phone, call, storage }: { phone: Phone; cal
     }
     if ((await phone.permission()) !== 'granted') return;
     const token = await within(30_000, phone.token());
+    if (user !== mine) return; // signed out while the phone was thinking. The next step is already waiting
     // Google advises to report a token once a month even if it has not changed.
-    if (saved && !saved.leaving && saved.user === user && saved.token === token && Date.now() - saved.at < MONTH) return;
-    const mine = user;
+    if (saved && !saved.leaving && saved.user === mine && saved.token === token && Date.now() - saved.at < MONTH) return;
     await call('POST', 'register', { token, platform: phone.os });
     await write({ user: mine, token, at: Date.now() });
   }
@@ -96,15 +97,17 @@ export function createRegistration({ phone, call, storage }: { phone: Phone; cal
       failures = 0;
       return sync();
     },
-    /** `headers` still belong to the user who leaves. The app may throw its session away right after the call. */
-    async signOut(headers: Record<string, string>): Promise<void> {
+    /** `headersOf` is asked right away, because the app may throw its session away after the call. */
+    async signOut(headersOf: () => Promise<Record<string, string>>): Promise<void> {
       user = null;
       failures = 0;
+      const headers = headersOf().catch(() => null); // no session any more: then only the token can go
       await inLine(async () => {
         const saved = await read();
         if (!saved) return;
         await write({ ...saved, leaving: true });
-        await call('DELETE', `token/${encodeURIComponent(saved.token)}`, undefined, headers).catch(() => {});
+        const who = await headers;
+        if (who) await call('DELETE', `token/${encodeURIComponent(saved.token)}`, undefined, who).catch(() => {});
       });
       await sync();
     },

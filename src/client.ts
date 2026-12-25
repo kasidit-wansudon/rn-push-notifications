@@ -184,13 +184,13 @@ export function createPush({ phone, api, storage, categories, shouldShow = () =>
 
     /** Call it before the app deletes its own session: the server has to know who is leaving. */
     async signOut(): Promise<void> {
-      const headers = api.headers();
       forgetPreferences();
       set({ user: null, unread: 0, preferences: null });
-      quietly(phone.setBadge(0));
-      await reminders.set([]);
-      await phone.clear();
-      await registration.signOut(await headers);
+      // All of it begins at once: the next user may sign in while this is still running, and what one step
+      // cannot do must not keep the others from being done.
+      const gone = registration.signOut(async () => api.headers());
+      const tidy = [phone.setBadge(0), phone.clear(), reminders.set([])].map((work) => work.catch(onError));
+      await Promise.all([gone, ...tidy]);
     },
 
     /** Shows the question of the system. iOS asks only once in a lifetime, so explain first what it is for. */

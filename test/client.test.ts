@@ -89,6 +89,30 @@ describe('registration', () => {
     }
   });
 
+  test('a server that is busy is asked again, one that says no is not', async () => {
+    jest.useFakeTimers();
+    try {
+      const app = start();
+      const server = global.fetch;
+      let status = 429;
+      global.fetch = (async (url: string, init: RequestInit) =>
+        url.endsWith('register') && status ? (await server(url, { ...init, headers: {} }), Response.json({ error: 'no' }, { status })) : server(url, init)) as typeof fetch;
+      app.session.user = 'ada';
+      await app.push.signIn('ada');
+      status = 403;
+      await jest.advanceTimersByTimeAsync(5_000);
+      expect(registers()).toBe(2);
+      await jest.advanceTimersByTimeAsync(3600_000);
+      expect(registers()).toBe(2);
+      status = 0;
+      app.device.comeToFront();
+      await jest.advanceTimersByTimeAsync(10);
+      expect(world.phonesOf('ada')).toBe(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   test('a sign-out during the registration wins', async () => {
     const app = start();
     const slow = gate();
@@ -101,6 +125,20 @@ describe('registration', () => {
     await Promise.all([signIn, signOut]);
     expect(world.phonesOf('ada')).toBe(0);
     expect(app.storage.values.has('push.registration')).toBe(false);
+  });
+
+  test('nobody is registered who has signed out while the phone was fetching its token', async () => {
+    const app = start();
+    const slow = gate();
+    const { token } = app.device.phone;
+    app.device.phone.token = async () => (await slow.closed, token());
+    app.session.user = 'ada';
+    const signIn = app.push.signIn('ada');
+    await settle();
+    const signOut = app.push.signOut(); // the session is still there, so the server would accept it
+    slow.open();
+    await Promise.all([signIn, signOut]);
+    expect(registers()).toBe(0);
   });
 
   test('a phone that never returns a token does not hold up the sign-out', async () => {
@@ -198,6 +236,40 @@ describe('sign-out', () => {
     expect(world.phonesOf('ada')).toBe(0);
     await app.signIn('ada');
     expect(world.phonesOf('ada')).toBe(1);
+  });
+
+  test('the next user may sign in before the sign-out has finished', async () => {
+    const app = start();
+    await app.signIn('ada');
+    await app.push.setReminders([{ id: 'old', category: 'offers', title: 'for ada', body: '', when: { daily: '16:00' } }]);
+    const leaving = app.signOut();
+    app.session.user = 'bob';
+    const coming = app.push.signIn('bob');
+    const reminder = app.push.setReminders([{ id: 'new', category: 'offers', title: 'for bob', body: '', when: { daily: '16:00' } }]);
+    await Promise.all([leaving, coming, reminder]);
+    await settle();
+    expect([...app.device.alarms.keys()]).toEqual(['reminder:new']);
+    app.device.inFront = false;
+    await world.send('ada', { title: 'for ada' });
+    await world.send('bob', { title: 'for bob' });
+    expect([...app.device.screen.values()].map((message) => message.title)).toEqual(['for bob']);
+  });
+
+  test('a session that is already gone and a phone that refuses to tidy up do not keep the token alive', async () => {
+    const app = start(undefined, undefined, { api: { url: 'https://api.example.com/push', headers: () => headers() } });
+    let headers = (): Record<string, string> => ({ authorization: 'Bearer ada' });
+    await app.signIn('ada');
+    app.device.phone.clear = async () => {
+      throw new Error('no such screen');
+    };
+    headers = () => {
+      throw new TypeError('session is null');
+    };
+    await app.push.signOut();
+    expect(app.errors.map(String)).toContain('Error: no such screen');
+    app.device.inFront = false;
+    await world.send('ada');
+    expect(app.device.screen.size).toBe(0);
   });
 
   test('an answer that was meant for the user before is dropped', async () => {
