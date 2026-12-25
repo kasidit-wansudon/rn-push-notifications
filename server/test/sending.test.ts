@@ -172,6 +172,50 @@ test('a 429 without a time means a minute, then two, however many answers came a
   assert.equal(next - s.clock.now, 120_000);
 });
 
+test('of several pauses the longest counts, and a push that got through ends the row of refusals', async () => {
+  const s = setup({ parallel: 2 });
+  for (const user of ['ada', 'bob']) {
+    s.phone(user, `${user}-phone`);
+    s.store.send(user, note);
+  }
+  const busy = (headers = {}) => () => failure(429, 'RESOURCE_EXHAUSTED', 'too fast', [], headers);
+  s.fake.next.push(busy({ 'retry-after': '90' }), busy({ 'retry-after': '30' }));
+  s.clock.now = (await s.worker.drain())!;
+  assert.equal(s.clock.now, Date.parse('2026-03-01T09:01:30Z'));
+  assert.equal(await s.worker.drain(), null);
+  s.store.send('ada', note);
+  s.fake.next.push(busy());
+  assert.equal(await s.worker.drain(), s.clock.now + 60_000);
+});
+
+test('repeats are spread, so that not everybody comes back in the same second', async () => {
+  const s = setup();
+  s.phone('ada', 'ada-iphone');
+  s.store.send('ada', note);
+  s.fake.next.push(() => failure(500, 'INTERNAL', 'oops'));
+  assert.equal(await createWorker(s.store, s.fcm, { now: () => s.clock.now, random: () => 1 }).drain(), s.clock.now + 15_000);
+});
+
+test('a pause of zero seconds is not taken literally', async () => {
+  const s = setup();
+  s.phone('ada', 'ada-iphone');
+  s.store.send('ada', note);
+  s.fake.next.push(() => failure(429, 'RESOURCE_EXHAUSTED', 'too fast', [], { 'retry-after': '0' }));
+  assert.equal(await s.worker.drain(), s.clock.now + 10_000);
+  assert.equal(s.fake.log.messages.length, 0);
+});
+
+test('a 503 that names a time is asked again then, and does not hold up the others', async () => {
+  const s = setup({ parallel: 1 });
+  s.phone('ada', 'ada-iphone');
+  s.phone('bob', 'bob-iphone');
+  s.store.send('ada', note);
+  s.store.send('bob', note);
+  s.fake.next.push(() => failure(503, 'UNAVAILABLE', 'overloaded', [], { 'retry-after': '300' }));
+  assert.equal(await s.worker.drain(), s.clock.now + 300_000);
+  assert.deepEqual([s.titles('ada-iphone').length, s.titles('bob-iphone').length], [0, 1]);
+});
+
 test('two workers never send the same delivery, and what a crashed one had taken is sent later', async () => {
   const s = setup({ parallel: 3 });
   for (let i = 0; i < 20; i++) {
@@ -258,6 +302,16 @@ test('a missing APNs key is reported and does not end in a loop', async () => {
   s.fake.next.push(() => failure(401, 'UNAUTHENTICATED', 'Auth error from APNS', [{ '@type': FCM_ERROR, errorCode: 'THIRD_PARTY_AUTH_ERROR' }]));
   assert.equal(await s.worker.drain(), null);
   assert.deepEqual([s.store.status(id)[0]!.status, s.store.status(id)[0]!.platform], ['failed', 'ios']);
+});
+
+test('the key of another Firebase project does not delete the phones', async () => {
+  const s = setup();
+  s.phone('ada', 'ada-iphone');
+  const { id } = s.store.send('ada', note);
+  s.fake.next.push(() => failure(403, 'PERMISSION_DENIED', 'SenderId mismatch', [{ '@type': FCM_ERROR, errorCode: 'SENDER_ID_MISMATCH' }]));
+  assert.equal(await s.worker.drain(), null);
+  assert.match(s.store.status(id)[0]!.error!, /^SENDER_ID_MISMATCH/);
+  assert.equal(s.store.send('ada', note).phones, 1);
 });
 
 test('Retry-After in seconds, as a date, and as nonsense', () => {

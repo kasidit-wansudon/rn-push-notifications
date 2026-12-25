@@ -18,7 +18,7 @@ export type Outcome =
   | { kind: 'sent' }
   | { kind: 'gone'; error: string }
   | { kind: 'refused'; error: string }
-  | { kind: 'later'; error: string }
+  | { kind: 'later'; error: string; waitMs?: number | null }
   | { kind: 'slowDown'; error: string; waitMs: number | null };
 
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -98,10 +98,12 @@ export function createFcm(account: ServiceAccount, { fetch = globalThis.fetch, n
       if (access?.token === token) access = null;
       return 'expired';
     }
-    if (response.status === 429) return { kind: 'slowDown', error: reason, waitMs: retryAfter(response.headers.get('retry-after'), now()) };
-    if (response.status >= 500) return { kind: 'later', error: reason };
-    if (code === 'UNREGISTERED' || code === 'SENDER_ID_MISMATCH') return { kind: 'gone', error: reason };
-    // INVALID_ARGUMENT may also mean that our message is wrong. That is no reason to forget a phone.
+    const waitMs = retryAfter(response.headers.get('retry-after'), now());
+    if (response.status === 429) return { kind: 'slowDown', error: reason, waitMs };
+    if (response.status >= 500) return { kind: 'later', error: reason, waitMs };
+    if (code === 'UNREGISTERED') return { kind: 'gone', error: reason };
+    // INVALID_ARGUMENT may also mean that our message is wrong, and SENDER_ID_MISMATCH that somebody has
+    // configured another Firebase project. That is no reason to forget a phone.
     const badToken = details.some((detail) => detail.fieldViolations?.some(({ field }) => field === 'message.token'));
     return { kind: badToken ? 'gone' : 'refused', error: reason };
   }

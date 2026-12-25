@@ -31,14 +31,11 @@ export function createWorker(store: Store, fcm: Fcm, { now = Date.now, random = 
       if (outcome.kind === 'gone') store.dropDevice(delivery.device, askedAt);
       return;
     }
-    let next: number;
-    if (outcome.kind === 'slowDown') {
-      if (now() >= pausedUntil) refusals++; // twenty answers to one burst are one refusal
-      next = now() + (outcome.waitMs ?? backoff(FIRST_WAIT_429, Math.max(1, refusals)));
-      pausedUntil = Math.max(pausedUntil, next);
-    } else {
-      next = now() + backoff(FIRST_WAIT, delivery.attempts);
-    }
+    const slowDown = outcome.kind === 'slowDown';
+    if (slowDown && now() >= pausedUntil) refusals++; // twenty answers to one burst are one refusal
+    const wait = outcome.waitMs ?? (slowDown ? backoff(FIRST_WAIT_429, Math.max(1, refusals)) : backoff(FIRST_WAIT, delivery.attempts));
+    const next = now() + Math.max(FIRST_WAIT, wait); // "Retry-After: 0" would be a loop without a pause
+    if (slowDown) pausedUntil = Math.max(pausedUntil, next);
     if (next > delivery.queuedAt + GIVE_UP_AFTER) store.finish(delivery.id, 'failed', `gave up after an hour, ${outcome.error}`);
     else store.postpone(delivery.id, next, outcome.error);
   }
