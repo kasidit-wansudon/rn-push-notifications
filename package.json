@@ -25,7 +25,7 @@
   },
   "files": [
     "src",
-    "server"
+    "server/*.ts"
   ],
   "scripts": {
     "demo": "node server/demo.ts",
