@@ -74,6 +74,15 @@ test('what is queued for a phone does not appear after somebody else signed in t
   assert.equal(s.screen['shared-phone']![0]!.data.user, 'bob');
 });
 
+test('a phone that reports its token again keeps what is queued for it', async () => {
+  const s = setup();
+  s.phone('ada', 'ada-iphone');
+  s.store.send('ada', note);
+  s.store.register('ada', { token: 'ada-iphone', platform: 'ios' });
+  await s.worker.drain();
+  assert.equal(s.screen['ada-iphone']!.length, 1);
+});
+
 test('a dead token is forgotten, a refused message is not blamed on the phone', async () => {
   const s = setup();
   s.phone('ada', 'uninstalled');
@@ -311,6 +320,9 @@ test('the key of another Firebase project does not delete the phones', async () 
   s.fake.next.push(() => failure(403, 'PERMISSION_DENIED', 'SenderId mismatch', [{ '@type': FCM_ERROR, errorCode: 'SENDER_ID_MISMATCH' }]));
   assert.equal(await s.worker.drain(), null);
   assert.match(s.store.status(id)[0]!.error!, /^SENDER_ID_MISMATCH/);
+  s.store.send('ada', note);
+  s.fake.next.push(() => failure(404, 'NOT_FOUND', 'Project not found')); // a project id with a typing error
+  assert.equal(await s.worker.drain(), null);
   assert.equal(s.store.send('ada', note).phones, 1);
 });
 
@@ -335,7 +347,10 @@ test('the running worker sends a new note at once and stops cleanly', async () =
   running.wake();
   await arrived;
   assert.ok(performance.now() - asked < 1000);
-  await running.stop();
+  const { id } = store.send('ada', note);
+  running.wake();
+  await running.stop(); // waits for the request that is on its way
+  assert.equal(store.status(id)[0]!.status, 'sent');
   store.send('ada', note);
   running.wake();
   assert.notEqual(store.nextDue(), null);

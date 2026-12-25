@@ -85,6 +85,9 @@ test('the inbox goes back page by page and does not repeat when something new ar
   const third = (await s.call(ada, 'GET', `logs?limit=2&before=${second.next}`)).body;
   assert.deepEqual([first, second, third].map((page) => page.items.map((item: any) => item.title)), [['note 5', 'note 4'], ['note 3', 'note 2'], ['note 1']]);
   assert.equal(third.next, null);
+  for (let i = 0; i < 100; i++) await s.send();
+  const lengths = ['', '?limit=0', '?limit=5000'].map(async (query) => (await s.call(ada, 'GET', `logs${query}`)).body.items.length);
+  assert.deepEqual(await Promise.all(lengths), [30, 1, 100]);
 });
 
 test('what FCM or the app could not handle is refused when sending, not found out later', async () => {
