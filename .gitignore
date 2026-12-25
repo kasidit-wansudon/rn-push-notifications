@@ -1,5 +1,11 @@
 node_modules/
-.env
-android/app/google-services.json
-ios/GoogleService-Info.plist
+!package-lock.json
+*.sqlite*
 *.log
+.DS_Store
+.env*
+
+# Belongs to your Firebase project, never to a repository
+google-services.json
+GoogleService-Info.plist
+*service-account*.json

@@ -1,21 +1,60 @@
 {
   "name": "rn-push-notifications",
-  "version": "0.1.0",
-  "private": true,
-  "scripts": {
-    "android": "react-native run-android",
-    "ios": "react-native run-ios",
-    "test": "jest"
+  "version": "0.2.0",
+  "description": "Push for React Native from both ends: device registration, tap routing, reminders and badge in the app, FCM sender and inbox on the server",
+  "license": "MIT",
+  "author": "Kasidit Wansudon",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kasidit-wansudon/rn-push-notifications.git"
   },
-  "dependencies": {
-    "react": "18.2.0",
-    "react-native": "0.74.0",
-    "@react-native-firebase/app": "^20.0.0",
-    "@react-native-firebase/messaging": "^20.0.0",
-    "@notifee/react-native": "^7.8.0"
+  "keywords": [
+    "react-native",
+    "push-notifications",
+    "fcm",
+    "apns",
+    "deep-link",
+    "badge"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./native": "./src/native.ts"
+  },
+  "files": [
+    "src",
+    "server"
+  ],
+  "scripts": {
+    "demo": "node server/demo.ts",
+    "test": "node --test \"server/test/*.test.ts\" && jest",
+    "typecheck": "tsc -p ."
+  },
+  "peerDependencies": {
+    "@react-native-firebase/app": ">=27",
+    "@react-native-firebase/messaging": ">=27",
+    "react": ">=19",
+    "react-native": ">=0.82",
+    "react-native-notify-kit": ">=10.11"
   },
   "devDependencies": {
-    "typescript": "^5.3.0",
-    "@types/react": "^18.2.0"
+    "@babel/core": "^7.29.21",
+    "@react-native-firebase/app": "^27.2.0",
+    "@react-native-firebase/messaging": "^27.2.0",
+    "@react-native/babel-preset": "^0.89.1",
+    "@react-native/jest-preset": "^0.89.1",
+    "@react-native/typescript-config": "^0.89.1",
+    "@testing-library/react-native": "^14.1.1",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^22.20.8",
+    "@types/react": "~19.3.0",
+    "jest": "^30.5.2",
+    "react": "19.3.1",
+    "react-native": "0.89.1",
+    "react-native-notify-kit": "^10.11.0",
+    "test-renderer": "^1.3.4",
+    "typescript": "^6.0.3"
   }
 }
